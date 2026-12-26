@@ -1,4 +1,10 @@
+# cloudflareinsights.com is Cloudflare Web Analytics, which counts visits
 /*
-  Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; style-src 'self'; object-src 'none'; base-uri 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self' blob: data:; style-src 'self'; object-src 'none'; base-uri 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+
+# A private link has the room's key in its address, so nothing from outside runs here.
+# This adds to the policy above, and the stricter of the two applies.
+/teach/*
+  Content-Security-Policy: script-src 'self'; connect-src 'self'
