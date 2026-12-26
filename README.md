@@ -39,6 +39,7 @@ Rooms are optional. **Use a room** on the teacher page creates one, and **Room â
 - `functions/api/` is the API without a room. The image and responses are stored in Cloudflare KV.
 - `rooms/` is a separate Worker that runs the rooms. It has no address of its own: `functions/api/rooms/` passes requests to it through the service binding in `wrangler.toml`. See [`rooms/README.md`](rooms/README.md).
 - Images are shrunk and converted to JPEG in the teacher's browser, which also removes hidden details such as a photo's location.
+- Cloudflare Web Analytics counts visits, except on the teacher pages of rooms, whose private links contain the key. Everything else is served by the site itself (`public/_headers`).
 - Each browser has a random id, so answering again replaces the earlier answer.
 
 **Free plan limit:** without a room, every check by the teacher page uses one of Cloudflare KV's 1,000 free list requests per day. That is about 2Â¾ hours of a visible teacher page per day across the whole site. Rooms don't use KV.
