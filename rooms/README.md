@@ -8,6 +8,16 @@ Each class gets its own room. The teacher creates one, chooses an image and shar
 | `/r/K7M4P` | Students in room K7M4P |
 | `/teach/K7M4P` | The teacher, on a device that holds the room's private key |
 
+## Teacher views
+
+- **Dots** shows every tap, numbered in order.
+- **Heatmap** shows where taps gather. The image turns grey so its own colours don't affect the reading. Brightness is relative to the busiest spot.
+- **Areas** circles places where at least two students looked, with the share of students for each.
+- **All taps / 1st / 2nd / 3rd** filters any view.
+- Select a spot or an area, or press **Reasons**, to read why students looked there first. Names stay hidden until you choose **Show names**.
+
+**Discussion** fills the page with the image and keeps these controls at the bottom.
+
 ## Privacy
 
 - Only the private key can show names and reasons, change the image, clear responses or delete the room. The server stores a hash of the key, so a lost key can't be recovered.
@@ -53,5 +63,6 @@ npm test
 - `src/index.js` creates rooms and routes requests. Room creation is limited to about 10 per minute per network.
 - `src/room.js` is a Durable Object. Each room is one instance that holds its own image and responses, so rooms can't mix.
 - `round` goes up whenever responses are cleared. Students send the round they answered, so an answer can't land on a different image.
+- `public/analysis.js` finds the areas and heatmap density in the teacher's browser.
 - `public/live.js` keeps pages up to date over a WebSocket. If a network blocks that, it checks every 10 seconds instead.
 - Limits: 500 responses per room; images up to 2000 pixels on the longest side.
