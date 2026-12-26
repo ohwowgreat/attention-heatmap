@@ -72,11 +72,20 @@ Then open `http://localhost:8788/teacher.html` and `http://localhost:8788/studen
 
 ## How it works
 
-- Image is stored in Cloudflare KV as a base64 data URL
-- Each student submission is a separate KV key (`session:{id}`)
-- Teacher page polls `/api/sessions` every 3 seconds for live updates
-- Student page polls `/api/image` every 5 seconds until a session is active
+- Image is stored in Cloudflare KV as a base64 data URL, with an id generated at upload
+- Each student submission is a separate KV key (`session:{imageId}:{id}`), so responses always belong to the image they were made on
+- Teacher page polls `/api/sessions` every 10 seconds while its tab is visible
+- Student page polls `/api/image` every 5 seconds until there is an image, then every 10 seconds to follow image changes
 - Uploading a new image automatically clears all previous responses
+- Images must be PNG, JPG, GIF, WebP or SVG, up to about 18 MB
+
+**Free plan limit:** every teacher poll uses one of Cloudflare KV's 1,000 free list requests per day, which is about 2¾ hours of a visible teacher tab per day across all sessions.
+
+## Tests
+
+```bash
+npm test
+```
 
 ## Views (teacher page)
 

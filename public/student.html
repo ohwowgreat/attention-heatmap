@@ -63,7 +63,7 @@
   }
   #canvas-wrapper img {
     display: block; max-width: 100%;
-    max-height: calc(100vh - 340px);
+    max-height: max(240px, calc(100vh - 340px));
     object-fit: contain; pointer-events: none; user-select: none;
   }
   #overlay-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -117,6 +117,8 @@
 
   .submit-row { display: flex; gap: 10px; }
 
+  #image-notice { display: none; font-size: 14px; color: var(--accent); line-height: 1.5; }
+
   .pill {
     display: inline-flex; align-items: center; gap: 6px; padding: 10px 20px;
     border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer;
@@ -144,6 +146,19 @@
     border: 1.5px solid;
   }
   #confirm-reason { font-size: 13px; color: var(--muted); font-style: italic; margin-bottom: 24px; }
+
+  /* ── PHONE HELD SIDEWAYS: image and panel side by side ── */
+  @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+    header { padding: 8px 20px; }
+    #main { flex-direction: row; align-items: flex-start; justify-content: center; padding: 12px 16px; gap: 16px; }
+    #waiting-screen { padding: 32px; }
+    #canvas-wrapper { min-width: 0; }
+    #canvas-wrapper img { max-height: calc(100vh - 64px); }
+    #input-panel { width: 250px; flex-shrink: 0; padding: 14px 16px; gap: 12px; }
+    #name-input { min-width: 0; }
+    .click-dot { width: 30px; height: 30px; }
+    .submit-row .pill { padding: 10px 14px; }
+  }
 
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: var(--bg); }
@@ -177,6 +192,7 @@
 
     <!-- Input panel -->
     <div id="input-panel">
+      <div id="image-notice" role="status">Your teacher changed the image. Tap where your eye goes on this one.</div>
       <div class="name-row">
         <label for="name-input">Name</label>
         <input id="name-input" type="text" placeholder="Optional — leave blank to stay anonymous" autocomplete="name">
@@ -198,7 +214,7 @@
 
       <div class="submit-row" id="submit-row" style="display:none;">
         <button class="pill pill-accent" id="submit-btn" onclick="submitResponse()">Submit →</button>
-        <button class="pill pill-ghost" onclick="resetClicks()">Start over</button>
+        <button class="pill pill-ghost" onclick="if (!submitting) resetClicks()">Start over</button>
       </div>
     </div>
 
@@ -218,44 +234,58 @@
 <script>
 // ── STATE ──
 let currentClicks = [];
+let imageId = null;
 let imageLoaded = false;
+let submitting = false;
 let submitted = false;
-let pollInterval = null;
+let pollTimer = null;
 
-// ── INIT ──
-async function init() {
-  await loadImage();
+const POLL_WAITING_MS = 5000;  // no image yet
+const POLL_LOADED_MS = 10000;  // watching for the teacher to change the image
+
+// ── IMAGE ──
+// Polls for as long as the page is open, so students follow when the image changes.
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!document.hidden) await checkImage();
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, imageId ? POLL_LOADED_MS : POLL_WAITING_MS);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
-async function loadImage() {
+async function checkImage() {
   try {
-    const res = await fetch('/api/image');
-    const { src } = await res.json();
-    if (src) {
-      clearInterval(pollInterval);
-      pollInterval = null;
-      initImage(src);
-    } else {
-      // No image yet — poll
-      if (!pollInterval) {
-        pollInterval = setInterval(loadImage, 5000);
-      }
-    }
+    const res = await fetch('/api/image' + (imageId ? '?id=' + imageId : ''));
+    if (!res.ok) return;
+    const { id, src } = await res.json();
+    if (!src || submitting) return;
+    // Ids sort by upload time; the server can briefly return an older image
+    if (imageId && id <= imageId) return;
+    showImage(id, src);
   } catch (e) {
-    if (!pollInterval) pollInterval = setInterval(loadImage, 8000);
+    // Offline — the next poll tries again
   }
 }
 
-function initImage(src) {
+function showImage(id, src) {
+  const replacing = imageId !== null;
+  imageId = id;
+  imageLoaded = false;
+  submitted = false;
+  resetClicks();
+  setSubmitting(false);
   document.getElementById('waiting-screen').style.display = 'none';
+  document.getElementById('confirm-screen').style.display = 'none';
+  document.getElementById('image-notice').style.display = replacing ? 'block' : 'none';
+
   const img = document.getElementById('main-img');
-  img.src = src;
   img.onload = () => {
     document.getElementById('canvas-wrapper').style.display = 'block';
     document.getElementById('input-panel').classList.add('active');
     imageLoaded = true;
     requestAnimationFrame(() => { resizeCanvas(); redraw(); });
   };
+  img.src = src;
 }
 
 function resizeCanvas() {
@@ -270,7 +300,7 @@ window.addEventListener('resize', () => { if (imageLoaded) { resizeCanvas(); red
 
 // ── CLICK HANDLING ──
 function handleImageClick(e) {
-  if (!imageLoaded || submitted) return;
+  if (!imageLoaded || submitting || submitted) return;
   if (currentClicks.length >= 3) return;
 
   const img = document.getElementById('main-img');
@@ -281,6 +311,7 @@ function handleImageClick(e) {
   // Clamp to image bounds
   if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
 
+  document.getElementById('image-notice').style.display = 'none';
   currentClicks.push({ nx, ny, order: currentClicks.length + 1 });
   updateDots();
   updateInstruction();
@@ -349,33 +380,42 @@ function redraw() {
 }
 
 // ── SUBMIT ──
-async function submitResponse() {
-  if (currentClicks.length < 1) return;
+function setSubmitting(on) {
+  submitting = on;
   const btn = document.getElementById('submit-btn');
-  btn.disabled = true;
-  btn.textContent = 'Submitting…';
+  btn.disabled = on;
+  btn.textContent = on ? 'Submitting…' : 'Submit →';
+}
+
+async function submitResponse() {
+  if (currentClicks.length < 1 || submitting) return;
+  setSubmitting(true);
 
   const name = document.getElementById('name-input').value.trim();
   const reason = document.getElementById('reason-input').value.trim();
 
+  let res = null;
   try {
-    const res = await fetch('/api/sessions', {
+    res = await fetch('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, clicks: currentClicks, reason }),
+      body: JSON.stringify({ imageId, name, clicks: currentClicks, reason }),
     });
-    if (res.ok) {
-      submitted = true;
-      showConfirm(name, reason);
-    } else {
-      btn.disabled = false;
-      btn.textContent = 'Submit →';
-      alert('Submission failed. Please try again.');
-    }
   } catch (e) {
-    btn.disabled = false;
-    btn.textContent = 'Submit →';
+    // res stays null
+  }
+  setSubmitting(false);
+
+  if (!res) {
     alert('Could not reach server. Check your connection.');
+  } else if (res.ok) {
+    submitted = true;
+    showConfirm(name, reason);
+  } else if (res.status === 409) {
+    alert('Your teacher changed the image before this was saved. Please answer again on the new one.');
+    poll();
+  } else {
+    alert('Submission failed. Please try again.');
   }
 }
 
@@ -400,7 +440,7 @@ function showConfirm(name, reason) {
   document.getElementById('confirm-screen').style.display = 'block';
 }
 
-init();
+poll();
 </script>
 </body>
 </html>
