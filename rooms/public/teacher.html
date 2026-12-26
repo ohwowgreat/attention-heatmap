@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attention Heatmap — Teacher</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/teacher.js"></script>
+</head>
+<body class="teacher">
+<header id="header">
+  <div class="logo-wrap">
+    <div class="logo">Attention<span>/</span>Heatmap</div>
+    <button class="room-code" id="show-join" title="Show the join screen" hidden></button>
+    <div class="counter" id="counter" hidden>
+      <strong id="response-count">0</strong> <span id="response-word">responses</span>
+      <span class="sync" id="sync" role="status"></span>
+    </div>
+  </div>
+  <div class="controls" id="controls" hidden>
+    <div class="view-bar" id="view-bar" role="group" aria-label="View" hidden>
+      <button class="pill pill-ghost" data-view="all">All</button>
+      <button class="pill pill-ghost" data-view="1">1st</button>
+      <button class="pill pill-ghost" data-view="2">2nd</button>
+      <button class="pill pill-ghost" data-view="3">3rd</button>
+      <button class="pill pill-ghost" data-view="heatmap">Heatmap</button>
+      <button class="pill pill-ghost" data-view="avg">Avg Zone</button>
+    </div>
+    <button class="pill pill-confirm" id="discussion" title="Hide the controls for projecting" hidden>Discussion</button>
+    <button class="pill pill-ghost" id="new-image" hidden>New image</button>
+    <button class="pill pill-ghost" id="csv" hidden>↓ CSV</button>
+    <button class="pill pill-danger" id="reset" title="Clear responses, keep the image" hidden>Reset</button>
+    <button class="pill pill-ghost" id="settings">Room</button>
+  </div>
+</header>
+<button id="exit-discussion" class="pill" hidden>✕ Exit Discussion</button>
+
+<main>
+  <section id="message-screen" class="message" role="status">
+    <div class="message-icon">◌</div>
+    <h1 id="message-title">Opening room…</h1>
+    <p id="message-text"></p>
+    <a class="pill pill-ghost" id="message-link" href="/" hidden>Back to start</a>
+  </section>
+
+  <button id="upload-zone" hidden>
+    <span class="icon">⊞</span>
+    <span class="title">Choose an image for this room</span>
+    <span>Click to browse or drag &amp; drop · PNG, JPG, GIF, WebP, SVG</span>
+  </button>
+  <input type="file" id="file-input" accept="image/*" hidden>
+
+  <div id="canvas-wrapper" hidden>
+    <img id="main-img" alt="Image for this room">
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+</main>
+
+<dialog id="join-dialog">
+  <div class="join-screen">
+    <div>
+      <p>Go to <strong id="join-host"></strong> and enter</p>
+      <div class="join-code" id="join-code"></div>
+      <p>or scan the code</p>
+    </div>
+    <div class="qr" id="qr" role="img" aria-label="QR code for the student page"></div>
+  </div>
+  <div class="dialog-actions">
+    <button class="pill pill-ghost" id="copy-student">Copy student link</button>
+    <button class="pill pill-accent" data-close>Close</button>
+  </div>
+</dialog>
+
+<dialog id="settings-dialog">
+  <h2>Room <span id="settings-code"></span></h2>
+  <h3>Open this room on another device</h3>
+  <p>Your private link gives full control of the room, including names and reasons. Don't share it with students.</p>
+  <button class="pill pill-ghost" id="copy-private">Copy private link</button>
+  <h3>Delete this room</h3>
+  <p>Deletes the image and every response now. Otherwise the room is deleted after 7 days without activity.</p>
+  <button class="pill pill-danger" id="delete-room">Delete room</button>
+  <div class="dialog-actions"><button class="pill pill-accent" data-close>Close</button></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>

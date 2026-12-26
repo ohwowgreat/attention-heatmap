@@ -1,5 +1,7 @@
 # Attention Heatmap
 
+> **New version with room codes:** see [`rooms/`](rooms/README.md). Each class gets its own room and a private teacher link. It runs separately on Cloudflare Workers; everything below describes the original Pages version.
+
 A classroom tool for visualising where students look first on an image — poster, artwork, advertisement, or any design.
 
 **Teacher** uploads an image and shares a link. **Students** visit on their own devices, tap where their eye goes (1st, 2nd, 3rd), and optionally add a reason. The teacher sees responses accumulate live and can switch between dot, heatmap, and average-zone views.
