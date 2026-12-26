@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attention Heatmap</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/home.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo">Attention<span>/</span>Heatmap</div>
+</header>
+<main class="home">
+  <p class="error" id="error" role="alert" hidden></p>
+
+  <form class="card" id="join-form">
+    <h1>Join your class</h1>
+    <label for="code">Room code</label>
+    <div class="join-row">
+      <input id="code" class="code-input" type="text" maxlength="5" placeholder="K7M4P"
+        autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      <button class="pill pill-accent" type="submit">Join →</button>
+    </div>
+  </form>
+
+  <section class="card">
+    <h2>Teaching?</h2>
+    <p>Create a room, choose an image, and share the code with your students. No account needed.</p>
+    <button class="pill pill-ghost" id="create">Create a room</button>
+    <div id="my-rooms" hidden>
+      <h3>Rooms on this device</h3>
+      <ul id="room-list"></ul>
+    </div>
+    <p class="small">Rooms and all their responses are deleted after 7 days without activity.</p>
+  </section>
+</main>
+</body>
+</html>

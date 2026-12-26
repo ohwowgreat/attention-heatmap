@@ -200,7 +200,7 @@
       <h2>Upload an image to analyse</h2>
       <p>Click to browse or drag &amp; drop · PNG, JPG, GIF, WebP, SVG</p>
     </div>
-    <input type="file" id="file-input" accept="image/*" onchange="handleFile(this.files[0])">
+    <input type="file" id="file-input" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" onchange="handleFile(this.files[0]); this.value = ''">
 
     <div id="canvas-wrapper">
       <img id="main-img" src="" alt="Uploaded image">
@@ -216,18 +216,24 @@
 <script>
 // ── STATE ──
 let sessions = [];
+let imageId = null;
 let imageLoaded = false;
 let view = 'all';
 let discussionActive = false;
 let pollInterval = null;
 
+// Each poll uses one of Cloudflare's 1,000 free KV list requests per day
+const POLL_MS = 10000;
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
+const MAX_IMAGE_CHARS = 25 * 1024 * 1024; // once encoded; same limit as lib/store.js
+
 // ── INIT ──
 async function init() {
   try {
     const res = await fetch('/api/image');
-    const { src } = await res.json();
+    const { id, src } = await res.json();
     if (src) {
-      initImage(src);
+      initImage(id, src);
     }
   } catch (e) {
     showToast('Could not reach server');
@@ -235,30 +241,58 @@ async function init() {
 }
 
 // ── IMAGE ──
-function handleFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const reader = new FileReader();
-  reader.onload = async e => {
-    const src = e.target.result;
-    try {
-      const res = await fetch('/api/image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ src }),
-      });
-      if (res.ok) {
-        sessions = [];
-        updateCounter();
-        initImage(src);
-        showToast('Image uploaded — student responses cleared');
-      } else {
-        showToast('Upload failed');
-      }
-    } catch (e) {
-      showToast('Upload failed — check connection');
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function canDisplay(src) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = src;
+  });
+}
+
+// Everything is checked before the upload, because uploading clears the responses
+async function handleFile(file) {
+  if (!file) return;
+  if (!IMAGE_TYPES.includes(file.type)) {
+    showToast('Please use a PNG, JPG, GIF, WebP or SVG');
+    return;
+  }
+  try {
+    const src = await readFile(file);
+    if (src.length > MAX_IMAGE_CHARS) {
+      showToast('Image is too large — the limit is about 18 MB');
+      return;
     }
-  };
-  reader.readAsDataURL(file);
+    if (!await canDisplay(src)) {
+      showToast('That file could not be opened as an image');
+      return;
+    }
+    const res = await fetch('/api/image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ src }),
+    });
+    if (!res.ok) {
+      showToast('Upload failed');
+      return;
+    }
+    const { id } = await res.json();
+    sessions = [];
+    updateCounter();
+    initImage(id, src);
+    showToast('Image uploaded — student responses cleared');
+  } catch (e) {
+    showToast('Upload failed — check connection');
+  }
 }
 
 function handleDrop(e) {
@@ -267,9 +301,9 @@ function handleDrop(e) {
   handleFile(e.dataTransfer.files[0]);
 }
 
-function initImage(src) {
+function initImage(id, src) {
+  imageId = id;
   const img = document.getElementById('main-img');
-  img.src = src;
   img.onload = () => {
     document.getElementById('upload-zone').style.display = 'none';
     document.getElementById('canvas-wrapper').style.display = 'block';
@@ -280,6 +314,7 @@ function initImage(src) {
     fetchSessions();
     startPolling();
   };
+  img.src = src;
 }
 
 function resizeCanvas() {
@@ -294,23 +329,27 @@ window.addEventListener('resize', () => { if (imageLoaded) { resizeCanvas(); red
 
 // ── POLLING ──
 async function fetchSessions() {
+  const forImage = imageId;
   try {
-    const res = await fetch('/api/sessions');
+    const res = await fetch('/api/sessions?image=' + forImage);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
-    const prev = sessions.length;
-    sessions = data.sessions || [];
-    updateCounter();
-    if (sessions.length !== prev) redraw();
+    if (forImage !== imageId) return; // image changed while this was loading
+    sessions = data.sessions;
     document.getElementById('sync-indicator').textContent = 'live';
   } catch (e) {
     document.getElementById('sync-indicator').textContent = 'offline';
+    return;
   }
+  updateCounter();
+  redraw();
 }
 
 function startPolling() {
-  if (pollInterval) clearInterval(pollInterval);
-  pollInterval = setInterval(fetchSessions, 3000);
+  clearInterval(pollInterval);
+  pollInterval = setInterval(() => { if (!document.hidden) fetchSessions(); }, POLL_MS);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && imageLoaded) fetchSessions(); });
 
 // ── COUNTER ──
 function updateCounter() {
@@ -430,7 +469,8 @@ function toggleDiscussion() {
 async function resetData() {
   if (!confirm('Clear all student responses? The image stays.')) return;
   try {
-    await fetch('/api/sessions', { method: 'DELETE' });
+    const res = await fetch('/api/sessions', { method: 'DELETE' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     sessions = [];
     updateCounter();
     redraw();
