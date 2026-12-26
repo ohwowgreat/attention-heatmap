@@ -88,6 +88,18 @@ test('responses stay with the image they were made on', async () => {
   assert.equal((await call(sessions.onRequestGet, { query: '?image=' + first })).sessions.length, 0);
 });
 
+test('answering again replaces the same student’s answer', async () => {
+  const id = await upload();
+  const answer = (student, nx) => call(sessions.onRequestPost, { body: { imageId: id, student, clicks: [{ ...TAP, nx }] } });
+  await answer('student-000000000001', 0.1);
+  await answer('student-000000000002', 0.2);
+  await answer('student-000000000001', 0.9);
+  await answer('a:b', 0.5); // unusable ids still count as an answer
+  const saved = (await call(sessions.onRequestGet)).sessions;
+  assert.deepEqual(saved.map(s => s.clicks[0].nx).sort(), [0.2, 0.5, 0.9]);
+  assert.ok(!JSON.stringify(saved).includes('student-0'), 'ids stay private');
+});
+
 test('leaves out the image when the caller already has it', async () => {
   assert.deepEqual(await call(image.onRequestGet), { status: 200, id: null, src: null });
   const id = await upload();

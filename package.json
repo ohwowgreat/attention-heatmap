@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "dev": "wrangler pages dev public --kv HEATMAP_KV",
+    "dev": "wrangler pages dev -c wrangler.toml -c rooms/wrangler.jsonc",
     "deploy": "wrangler pages deploy public"
   },
   "devDependencies": {
-    "wrangler": "^3"
+    "wrangler": "^4.177.0"
   }
 }

@@ -1,100 +1,69 @@
 # Attention Heatmap
 
-> **New version with room codes:** see [`rooms/`](rooms/README.md). Each class gets its own room and a private teacher link. It runs separately on Cloudflare Workers; everything below describes the original Pages version.
+A classroom tool for seeing where students look first on an image: a poster, artwork, advertisement or any design.
 
-A classroom tool for visualising where students look first on an image — poster, artwork, advertisement, or any design.
+The teacher chooses an image and shares a link or QR code. Students tap where their eye goes first, second and third, and can say why. The teacher sees the responses build up. Nobody needs an account.
 
-**Teacher** uploads an image and shares a link. **Students** visit on their own devices, tap where their eye goes (1st, 2nd, 3rd), and optionally add a reason. The teacher sees responses accumulate live and can switch between dot, heatmap, and average-zone views.
+## With or without a room
 
----
+| | Without a room | In a room |
+|---|---|---|
+| Teacher page | `/teacher` | `/teach/K7M4P` |
+| Student page | `/student` | `/r/K7M4P`, or enter the code at `/` |
+| Who shares it | Everyone using the site | One class |
+| Who can see answers, change the image or reset | Anyone who opens the teacher page | Only someone with the room's private key |
+| Updates | Every 10 seconds | Live |
+| Kept until | You change the image or reset | 7 days without activity |
 
-## Pages
+Rooms are optional. **Use a room** on the teacher page creates one, and **Room → Leave this room** goes back. The two never affect each other.
 
-| URL | Who uses it |
-|-----|-------------|
-| `/teacher.html` | Teacher — upload image, view results, export CSV |
-| `/student.html` | Students — tap attention points, submit |
+### Room privacy
 
----
+- The private key is saved in the teacher's browser and kept out of the address bar. **Room → Copy private link** opens the room on another device.
+- The server stores only a hash of the key, so a lost key can't be recovered.
+- Students only ever receive the image.
 
-## Deploy to Cloudflare Pages
+## Teacher views
 
-### 1. Install Wrangler
+- **Dots** shows every tap, numbered in order.
+- **Heatmap** shows where taps gather. The image turns grey so its own colours don't affect the reading. Brightness is relative to the busiest spot.
+- **Areas** circles places where at least two students looked, with the share of students for each.
+- **All taps / 1st / 2nd / 3rd** filters any view.
+- Select a spot or an area, or press **Reasons**, to read why students looked there first. Names stay hidden until you choose **Show names**.
+
+**Discussion** fills the page with the image and keeps these controls at the bottom.
+
+## How it works
+
+- `public/` holds the pages, with no build step. `session.js` lets the same pages work with or without a room.
+- `functions/api/` is the API without a room. The image and responses are stored in Cloudflare KV.
+- `rooms/` is a separate Worker that runs the rooms. It has no address of its own: `functions/api/rooms/` passes requests to it through the service binding in `wrangler.toml`. See [`rooms/README.md`](rooms/README.md).
+- Images are shrunk and converted to JPEG in the teacher's browser, which also removes hidden details such as a photo's location.
+- Each browser has a random id, so answering again replaces the earlier answer.
+
+**Free plan limit:** without a room, every check by the teacher page uses one of Cloudflare KV's 1,000 free list requests per day. That is about 2¾ hours of a visible teacher page per day across the whole site. Rooms don't use KV.
+
+## Development
 
 ```bash
 npm install
 ```
 
-### 2. Create a KV namespace
-
-```bash
-npx wrangler kv namespace create HEATMAP_KV
-# Also create a preview namespace for local dev:
-npx wrangler kv namespace create HEATMAP_KV --preview
-```
-
-Copy the `id` values printed and paste them into `wrangler.toml`:
-
-```toml
-[[kv_namespaces]]
-binding = "HEATMAP_KV"
-id = "paste-production-id-here"
-preview_id = "paste-preview-id-here"
-```
-
-### 3. Push to GitHub
-
-```bash
-git init
-git add .
-git commit -m "Initial commit"
-gh repo create attention-heatmap --public --source=. --push
-```
-
-### 4. Connect to Cloudflare Pages
-
-1. Go to [Cloudflare Dashboard → Pages](https://dash.cloudflare.com) → **Create a project**
-2. Connect your GitHub repo
-3. Set **build output directory** to `public`
-4. Leave build command blank (no build step needed)
-5. Under **Settings → Functions → KV namespace bindings**, add:
-   - Variable name: `HEATMAP_KV`
-   - KV namespace: select the one you created above
-6. Deploy
-
-### 5. Local development
-
 ```bash
 npm run dev
 ```
 
-Then open `http://localhost:8788/teacher.html` and `http://localhost:8788/student.html`.
-
----
-
-## How it works
-
-- Image is stored in Cloudflare KV as a base64 data URL, with an id generated at upload
-- Each student submission is a separate KV key (`session:{imageId}:{id}`), so responses always belong to the image they were made on
-- Teacher page polls `/api/sessions` every 10 seconds while its tab is visible
-- Student page polls `/api/image` every 5 seconds until there is an image, then every 10 seconds to follow image changes
-- Uploading a new image automatically clears all previous responses
-- Images must be PNG, JPG, GIF, WebP or SVG, up to about 18 MB
-
-**Free plan limit:** every teacher poll uses one of Cloudflare KV's 1,000 free list requests per day, which is about 2¾ hours of a visible teacher tab per day across all sessions.
-
-## Tests
+This runs the site and the rooms Worker together at `http://localhost:8788`.
 
 ```bash
 npm test
 ```
 
-## Views (teacher page)
+The rooms and the heatmap calculations have their own tests, run with `npm test` inside `rooms/`.
 
-| View | What it shows |
-|------|--------------|
-| All | Every click from every student, colour-coded by order |
-| 1st / 2nd / 3rd | Filtered to a single attention order |
-| Heatmap | Soft radial density blobs per click order |
-| Avg Zone | Centroid of all clicks per order |
-| Discussion | Fullscreen projection mode — hides all controls |
+## Deploy
+
+Both parts deploy from `main` on Cloudflare:
+
+1. **The rooms Worker first**, because the site refers to it. Import the repository as a Worker named `attention-heatmap-rooms`, with root directory `rooms`, no build command and deploy command `npx wrangler deploy`.
+2. **The site**, as a Pages project with output directory `public` and no build command. `wrangler.toml` sets up its KV namespace and the link to the Worker. In your own account, create a namespace with `npx wrangler kv namespace create HEATMAP_KV` and replace the ids.

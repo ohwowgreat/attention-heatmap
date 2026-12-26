@@ -1,12 +1,11 @@
 import { drawDots, overlay } from '/draw.js';
-import { connect } from '/live.js';
+import { openSession } from '/session.js';
 import { load, save } from '/store.js';
 
 const $ = id => document.getElementById(id);
-const code = location.pathname.split('/')[2];
-if (!code) location.replace('/');
-const api = '/api/rooms/' + code;
-const STORE = 'heatmap:student:' + code;
+const code = location.pathname.split('/')[2]?.toUpperCase(); // none when the teacher isn't using a room
+const session = openSession(code);
+const STORE = 'heatmap:student:' + (code || 'shared');
 
 // token marks this browser, so answering again replaces the earlier answer
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -21,7 +20,7 @@ let submitting = false;
 let pending = null; // state that arrived while an answer was being sent
 
 const redraw = overlay($('main-img'), $('overlay-canvas'), (ctx, W, H) => drawDots(ctx, W, H, clicks));
-$('room-badge').textContent = code;
+$('room-badge').textContent = code || 'Student';
 
 // ── Screens ──
 
@@ -68,7 +67,7 @@ async function loadImage() {
   const wanted = imageId;
   imageReady = false;
   const img = $('main-img');
-  img.src = `${api}/image/${wanted}`;
+  img.src = session.imageUrl(wanted);
   try { await img.decode(); } catch {
     if (wanted !== imageId) return;
     showMessage('Loading the image…', 'This is taking longer than usual. Trying again.');
@@ -141,15 +140,7 @@ $('submit').addEventListener('click', async () => {
   const answer = { round, clicks, name: $('name-input').value.trim(), reason: $('reason-input').value.trim() };
   $('submit-error').hidden = true;
   setSubmitting(true);
-  let status = 0;
-  try {
-    const res = await fetch(api + '/answer', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...answer, student: saved.token }),
-    });
-    status = res.status;
-  } catch { /* status stays 0 */ }
+  const status = await session.submit(answer, saved.token);
   setSubmitting(false);
 
   if (status === 200) {
@@ -169,7 +160,7 @@ $('submit').addEventListener('click', async () => {
     pending = null;
     applyState(state);
   } else if (status === 409) {
-    try { applyState(await (await fetch(api)).json()); } catch { /* the next update brings it */ }
+    try { applyState(await session.getState()); } catch { /* the next update brings it */ }
   }
   if (status === 409) showNotice('Your teacher changed the image or cleared the answers before yours was saved. Please answer again.');
 });
@@ -179,13 +170,13 @@ $('submit').addEventListener('click', async () => {
 function onMessage(message) {
   if (message.type === 'state') applyState(message);
   if (message.type === 'closed') {
-    room.stop();
+    connection.stop();
     imageId = null;
     showMessage('This room is closed', 'The code may be wrong, or your teacher has ended the session.', { icon: '✕', link: true });
   }
 }
 
-const room = connect(code, {
+const connection = session.connect({
   onMessage,
   onStatus(status) {
     $('sync').textContent = status === 'offline' ? 'Reconnecting…' : '';
