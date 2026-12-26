@@ -1,4 +1,5 @@
-import { drawAverages, drawDots, drawHeatmap, overlay } from '/draw.js';
+import { countStudents, distance, findAreas, imageSize } from '/analysis.js';
+import { drawAreas, drawDots, drawHeatmap, drawSelection, overlay, percent } from '/draw.js';
 import { connect } from '/live.js';
 import { forgetTeacherKey, saveTeacherKey, teacherKey } from '/store.js';
 import qrcode from '/vendor/qrcode.mjs';
@@ -17,20 +18,12 @@ const key = linkKey ?? teacherKey(code);
 let round = null;
 let imageId = null;
 let responses = new Map();
-let view = 'all';
-
-const redraw = overlay($('main-img'), $('overlay-canvas'), (ctx, W, H) => {
-  const points = [...responses.values()].flatMap(r => r.clicks);
-  if (view === 'heatmap') drawHeatmap(ctx, W, H, points);
-  else if (view === 'avg') drawAverages(ctx, W, H, points);
-  else drawDots(ctx, W, H, view === 'all' ? points : points.filter(p => p.order === Number(view)));
-});
 
 // ── Room state ──
 
 function applyState(state) {
   if (round !== null && state.round < round) return; // an older reply arriving late
-  if (state.round !== round) responses = new Map();
+  if (state.round !== round) { responses = new Map(); spot = null; }
   if (state.responses) responses = new Map(state.responses.map(r => [r.id, r]));
   round = state.round;
   $('message-screen').hidden = true;
@@ -42,13 +35,13 @@ function applyState(state) {
 function update() {
   $('response-count').textContent = responses.size;
   $('response-word').textContent = responses.size === 1 ? 'response' : 'responses';
-  redraw();
+  refreshViews();
 }
 
 function showImage(id) {
   imageId = id;
   $('upload-zone').hidden = Boolean(id);
-  $('canvas-wrapper').hidden = !id;
+  $('stage').hidden = !id;
   for (const control of ['view-bar', 'discussion', 'new-image', 'csv', 'reset']) $(control).hidden = !id;
   if (id) $('main-img').src = `${api}/image/${id}`;
 }
@@ -56,7 +49,7 @@ function showImage(id) {
 function endWith(title, text) {
   setDiscussion(false);
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
-  for (const id of ['show-join', 'counter', 'controls', 'upload-zone', 'canvas-wrapper']) $(id).hidden = true;
+  for (const id of ['show-join', 'counter', 'controls', 'upload-zone', 'stage', 'view-bar']) $(id).hidden = true;
   $('message-title').textContent = title;
   $('message-text').textContent = text;
   $('message-link').hidden = false;
@@ -135,15 +128,134 @@ document.addEventListener('drop', e => {
   if (round !== null) upload(e.dataTransfer.files[0]);
 });
 
-// ── Controls ──
+// ── Views ──
 
-function setView(next) {
-  view = next;
+const SPOT_RADIUS = 0.08; // how much of the picture a click covers in the dots and heatmap views
+const ORDINAL = { 1: 'first', 2: 'second', 3: 'third' };
+
+let view = 'dots';
+let order = 'all';
+let spot = null; // where the teacher clicked, { nx, ny }
+let panelOpen = false;
+let showNames = false; // off by default: this screen is often projected
+
+// What the image and the panel both show, worked out once per change
+let shown = { taps: [], areas: [], outside: 0, area: null, selected: null };
+
+function refreshViews() {
+  const img = $('main-img');
+  if (!img.naturalWidth) return;
+  const size = imageSize(img.naturalWidth, img.naturalHeight);
+  const taps = [...responses.values()].flatMap(r => r.clicks.map(c => ({ ...c, student: r.id })))
+    .filter(t => order === 'all' || t.order === Number(order));
+  const { areas, outside } = view === 'areas' ? findAreas(taps, size) : { areas: [], outside: 0 };
+
+  let area = null, selected = null;
+  if (spot && view === 'areas') {
+    area = areas.filter(a => distance(a, spot, size) <= a.radius)
+      .sort((a, b) => distance(a, spot, size) - distance(b, spot, size))[0] ?? null;
+    selected = area?.taps ?? null;
+  } else if (spot) {
+    selected = taps.filter(t => distance(t, spot, size) <= SPOT_RADIUS);
+  }
+  if (!selected?.length) { selected = null; spot = null; }
+  shown = { taps, areas, outside, area, selected };
+
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
+  document.querySelectorAll('[data-order]').forEach(b => b.setAttribute('aria-pressed', b.dataset.order === order));
+  $('reasons').setAttribute('aria-pressed', panelOpen);
+  $('canvas-wrapper').classList.toggle('heat', view === 'heatmap');
+  $('scale').hidden = view !== 'heatmap';
+  $('caption').textContent = caption();
+  $('panel').hidden = !panelOpen;
+  if (panelOpen) fillPanel();
   redraw();
 }
-document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
-setView('all');
+
+const redraw = overlay($('main-img'), $('overlay-canvas'), (ctx, W, H) => {
+  const { taps, areas, area } = shown;
+  if (view === 'heatmap') drawHeatmap(ctx, W, H, taps);
+  else if (view === 'areas') drawAreas(ctx, W, H, taps, areas, { order, selected: area });
+  else drawDots(ctx, W, H, taps);
+  if (spot && view !== 'areas') drawSelection(ctx, W, H, spot, SPOT_RADIUS);
+});
+$('main-img').addEventListener('load', refreshViews);
+
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+function caption() {
+  const { taps, areas, outside } = shown;
+  if (!responses.size) return 'Answers will appear here as students submit them.';
+  if (!taps.length) return `Nobody has made a ${ORDINAL[order]} tap yet.`;
+  if (view !== 'areas') return 'Select a spot to see how many looked there and why.';
+  if (!areas.length) return 'No shared areas yet. One appears when two students look at the same place.';
+  const who = order === 'all' ? 'looked in each area' : `looked there ${ORDINAL[order]}`;
+  return `Share of students who ${who}.` + (outside ? ` ${plural(outside, 'tap')} fell outside.` : '');
+}
+
+// ── Panel ──
+
+const item = (...children) => {
+  const li = document.createElement('li');
+  li.append(...children);
+  return li;
+};
+const element = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
+
+function fillPanel() {
+  const { taps, areas, area, selected } = shown;
+  const inside = selected ?? taps;
+  const students = countStudents(inside), total = countStudents(taps);
+
+  $('panel-title').textContent = area ? `Area ${area.label}` : selected ? 'This spot' : 'Whole image';
+  const looked = order === 'all' ? 'looked here' : `looked here ${ORDINAL[order]}`;
+  $('panel-summary').textContent = selected
+    ? `${percent(students / total)} ${looked} (${students} of ${plural(total, 'student')}).`
+    : total ? `${plural(total, 'student')} so far. Select a spot on the image to see just the students who looked there.`
+      : 'No answers yet.';
+
+  $('panel-counts').hidden = !selected || order !== 'all';
+  $('panel-counts').replaceChildren(...[1, 2, 3].map(n =>
+    item(element('i', '', 'key key-' + n), `${['1st', '2nd', '3rd'][n - 1]}: ${inside.filter(t => t.order === n).length}`)));
+
+  $('panel-areas').hidden = view !== 'areas' || Boolean(selected);
+  $('panel-areas').replaceChildren(...areas.map(a => {
+    const button = document.createElement('button');
+    button.append(element('b', a.label), element('strong', percent(a.share)), element('span', plural(a.students, 'student')));
+    button.addEventListener('click', () => { spot = { nx: a.nx, ny: a.ny }; refreshViews(); $('panel-title').focus(); });
+    return item(button);
+  }));
+
+  // Students are asked why they looked at their first spot, so a reason only belongs to a first tap
+  const first = inside.filter(t => t.order === 1).map(t => responses.get(t.student));
+  const given = first.filter(r => r.reason);
+  $('panel-reasons').hidden = !taps.length;
+  $('show-names').hidden = !given.length;
+  $('show-names').textContent = showNames ? 'Hide names' : 'Show names';
+  $('reason-list').replaceChildren(...given.map(r =>
+    item(...(showNames ? [element('span', r.name || 'Anonymous', 'name')] : []), `“${r.reason}”`)));
+  const without = first.length - given.length;
+  $('reason-note').textContent = order === '2' || order === '3'
+    ? 'Students only explained their first look. Choose “1st” to read their reasons.'
+    : !first.length ? 'Nobody looked here first.'
+      : !without ? '' : `${plural(without, 'student')} gave no reason.`;
+  $('show-all').hidden = !selected;
+}
+
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { view = b.dataset.view; refreshViews(); }));
+document.querySelectorAll('[data-order]').forEach(b => b.addEventListener('click', () => { order = b.dataset.order; refreshViews(); }));
+$('canvas-wrapper').addEventListener('click', e => {
+  const rect = $('main-img').getBoundingClientRect();
+  spot = { nx: (e.clientX - rect.left) / rect.width, ny: (e.clientY - rect.top) / rect.height };
+  refreshViews();
+  if (spot && !panelOpen) { panelOpen = true; refreshViews(); }
+});
+$('reasons').addEventListener('click', () => { panelOpen = !panelOpen; if (!panelOpen) spot = null; refreshViews(); });
+$('close-panel').addEventListener('click', () => { panelOpen = false; spot = null; refreshViews(); $('reasons').focus(); });
+$('show-all').addEventListener('click', () => { spot = null; refreshViews(); $('panel-title').focus(); });
+$('show-names').addEventListener('click', () => { showNames = !showNames; refreshViews(); });
+
+// ── Controls ──
 
 function setDiscussion(on) {
   document.body.classList.toggle('discussion', on);
