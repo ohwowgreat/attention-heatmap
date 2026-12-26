@@ -2,8 +2,41 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="refresh" content="0; url=/teacher.html">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Attention Heatmap</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/home.js"></script>
 </head>
-<body></body>
+<body>
+<header>
+  <div class="logo">Attention<span>/</span>Heatmap</div>
+</header>
+<main class="home">
+  <p class="error" id="error" role="alert" hidden></p>
+
+  <form class="card" id="join-form">
+    <h1>Join your class</h1>
+    <label for="code">Room code</label>
+    <div class="join-row">
+      <input id="code" class="code-input" type="text" maxlength="5" placeholder="K7M4P"
+        autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      <button class="pill pill-accent" type="submit">Join →</button>
+    </div>
+    <p class="small"><a href="/student">I wasn't given a code</a></p>
+  </form>
+
+  <section class="card">
+    <h2>Teaching?</h2>
+    <p>Choose an image, share it with your students and watch where they look. No account needed.</p>
+    <a class="pill pill-accent" href="/teacher">Start without a room</a>
+    <p class="small">The quickest way. Everyone using this site shares one session, and anyone who opens the teacher page can see or change it.</p>
+    <button class="pill pill-ghost" id="create">Create a room</button>
+    <p class="small">Optional. A room gives one class its own image, code and responses, and only you can manage it. It is deleted after 7 days without activity.</p>
+    <div id="my-rooms" hidden>
+      <h3>Rooms on this device</h3>
+      <ul class="room-list" id="room-list"></ul>
+    </div>
+  </section>
+</main>
+</body>
 </html>

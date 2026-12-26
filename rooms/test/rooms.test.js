@@ -196,14 +196,7 @@ test('unused rooms expire completely, and activity postpones it', async () => {
   expect(await stub(code).create('new-hash')).toBe(true); // the code can be used again
 });
 
-test('serves room pages and tidies up typed links', async () => {
-  const { code } = await createRoom();
-  for (const [path, title] of [['/', 'Join your class'], [`/r/${code}`, 'student.js'], [`/teach/${code}`, 'teacher.js']]) {
-    const res = await call(path);
-    expect(res.status, path).toBe(200);
-    expect(await res.text()).toContain(title);
-    expect(res.headers.get('Content-Security-Policy'), path).toContain("default-src 'self'");
-  }
-  expect((await call('/r/' + code.toLowerCase())).headers.get('Location')).toBe(`https://test/r/${code}`);
-  expect((await call('/r/nope')).headers.get('Location')).toBe('https://test/?unknown');
+test('answers nothing but the rooms API', async () => {
+  for (const path of ['/', '/api', '/api/image', '/teach/K7M4P']) expect((await call(path)).status, path).toBe(404);
+  expect((await call('/api/rooms')).status).toBe(405);
 });

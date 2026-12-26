@@ -1,25 +1,25 @@
 import { countStudents, distance, findAreas, imageSize } from '/analysis.js';
 import { drawAreas, drawDots, drawHeatmap, drawSelection, overlay, percent } from '/draw.js';
-import { connect } from '/live.js';
+import { createRoom, showRooms } from '/rooms.js';
+import { openSession } from '/session.js';
 import { forgetTeacherKey, saveTeacherKey, teacherKey } from '/store.js';
 import qrcode from '/vendor/qrcode.mjs';
 
 const $ = id => document.getElementById(id);
-const code = location.pathname.split('/')[2];
-if (!code) location.replace('/');
-const api = '/api/rooms/' + code;
+const code = location.pathname.split('/')[2]?.toUpperCase(); // none when working without a room
 
 // A private link carries the key in the #fragment. Save it, then hide it from the address bar,
 // because this screen is often projected. It stays only if the browser refused to save it.
 const linkKey = /^#key=([0-9a-f]+)$/.exec(location.hash)?.[1];
-if (linkKey && saveTeacherKey(code, linkKey)) history.replaceState(null, '', location.pathname);
-const key = linkKey ?? teacherKey(code);
+if (code && linkKey && saveTeacherKey(code, linkKey)) history.replaceState(null, '', location.pathname);
+const key = code ? linkKey ?? teacherKey(code) : null;
+const session = openSession(code, { key, teacher: true });
 
 let round = null;
 let imageId = null;
 let responses = new Map();
 
-// ── Room state ──
+// ── Session state ──
 
 function applyState(state) {
   if (round !== null && state.round < round) return; // an older reply arriving late
@@ -43,7 +43,7 @@ function showImage(id) {
   $('upload-zone').hidden = Boolean(id);
   $('stage').hidden = !id;
   for (const control of ['view-bar', 'discussion', 'new-image', 'csv', 'reset']) $(control).hidden = !id;
-  if (id) $('main-img').src = `${api}/image/${id}`;
+  if (id) $('main-img').src = session.imageUrl(id);
 }
 
 function endWith(title, text) {
@@ -54,12 +54,6 @@ function endWith(title, text) {
   $('message-text').textContent = text;
   $('message-link').hidden = false;
   $('message-screen').hidden = false;
-}
-
-async function teacherFetch(path, options) {
-  const res = await fetch(api + path, { ...options, headers: { Authorization: 'Bearer ' + key } });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.json();
 }
 
 // ── Image ──
@@ -107,7 +101,7 @@ async function upload(file) {
     if (!blob) return toast('That file could not be opened as an image');
     if (responses.size && !confirm(`Change the image? This clears ${count()}.`)) return;
     toast('Uploading…');
-    applyState(await teacherFetch('/image', { method: 'PUT', body: blob }));
+    applyState(await session.putImage(blob));
     toast('Image ready for students');
   } catch {
     toast('Upload failed — check your connection');
@@ -266,9 +260,9 @@ $('exit-discussion').addEventListener('click', () => setDiscussion(false));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') setDiscussion(false); });
 
 $('reset').addEventListener('click', async () => {
-  if (!confirm(`Clear ${count()}? The image stays, and students can answer again.`)) return;
+  if (!confirm(`Clear ${count()}? The image stays, and students can answer again${code ? '' : ' with “Change my answer”'}.`)) return;
   try {
-    applyState(await teacherFetch('/responses', { method: 'DELETE' }));
+    applyState(await session.reset());
     toast('Responses cleared');
   } catch { toast('Reset failed — check your connection'); }
 });
@@ -276,13 +270,13 @@ $('reset').addEventListener('click', async () => {
 $('delete-room').addEventListener('click', async () => {
   if (!confirm(`Delete room ${code} and everything in it? This can't be undone.`)) return;
   try {
-    room.stop();
-    await teacherFetch('', { method: 'DELETE' });
+    connection.stop();
+    await session.remove();
     forgetTeacherKey(code);
     endWith('Room deleted', 'The image and all responses are gone.');
   } catch {
     toast('Delete failed — check your connection');
-    room = start();
+    connection = start();
   }
 });
 
@@ -295,23 +289,42 @@ $('csv').addEventListener('click', () => {
     rows.push([i + 1, csvText(r.name), c.order, c.nx.toFixed(4), c.ny.toFixed(4), csvText(r.reason)])));
   // The leading mark tells Excel the file is UTF-8, so accented names survive
   const blob = new Blob(['\ufeff' + rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
-  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `attention_heatmap_${code}.csv` });
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `attention_heatmap${code ? '_' + code : ''}.csv` });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 
 // ── Sharing ──
 
-const studentUrl = `${location.origin}/r/${code}`;
-$('show-join').textContent = $('join-code').textContent = $('settings-code').textContent = code;
-$('join-host').textContent = location.host;
+const studentUrl = location.origin + (code ? '/r/' + code : '/student');
+$('show-join').textContent = code || 'Share with students';
+$('show-join').className = code ? 'room-code' : 'pill pill-accent';
+$('join-lead').textContent = code ? `Go to ${location.host} and enter` : 'Go to';
+$('join-code').textContent = code || `${location.host}/student`;
+$('join-code').className = code ? 'join-code' : 'join-url';
+$('settings-code').textContent = code;
+$('settings').textContent = code ? 'Room' : 'Use a room';
 const qr = qrcode(0, 'M');
 qr.addData(studentUrl);
 qr.make();
 $('qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 0 });
 
 $('show-join').addEventListener('click', () => $('join-dialog').showModal());
-$('settings').addEventListener('click', () => $('settings-dialog').showModal());
+$('settings').addEventListener('click', () => {
+  if (code) return $('settings-dialog').showModal();
+  showRooms($('my-rooms'), $('room-list'));
+  $('rooms-error').hidden = true;
+  $('rooms-dialog').showModal();
+});
+$('create-room').addEventListener('click', async () => {
+  $('create-room').disabled = true;
+  try { await createRoom(); } catch (err) {
+    $('rooms-error').textContent = err.message;
+    $('rooms-error').hidden = false;
+    $('create-room').disabled = false;
+  }
+});
+window.addEventListener('pageshow', e => { if (e.persisted) $('create-room').disabled = false; });
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
 async function copy(text, message) {
@@ -351,8 +364,7 @@ function onMessage(message) {
 }
 
 const SYNC = { live: 'live', polling: 'every 10s', offline: 'offline' };
-const start = () => connect(code, {
-  key,
+const start = () => session.connect({
   onMessage,
   onStatus(status) {
     $('sync').textContent = SYNC[status];
@@ -361,6 +373,6 @@ const start = () => connect(code, {
   },
 });
 
-let room = null;
-if (key) room = start();
+let connection = null;
+if (!code || key) connection = start();
 else endWith('This device doesn’t have the key', `To manage room ${code}, open your private link here. Students should use the start page.`);

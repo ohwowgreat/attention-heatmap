@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { countStudents, density, findAreas, imageSize } from '../public/analysis.js';
+import { countStudents, density, findAreas, imageSize } from '../../public/analysis.js';
 
 const SQUARE = imageSize(1000, 1000);
 // Repeatable scatter around a point

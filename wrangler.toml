@@ -6,3 +6,8 @@ pages_build_output_dir = "public"
 binding = "HEATMAP_KV"
 id = "6cde7a7afed148f4ba80997c0ad2df0c"
 preview_id = "f7846fa7ad62403cac2f7cdd4c9310d2"
+
+# The Worker in rooms/, used for the optional rooms
+[[services]]
+binding = "ROOMS"
+service = "attention-heatmap-rooms"

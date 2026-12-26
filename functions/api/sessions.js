@@ -1,5 +1,5 @@
 import {
-  deleteKeys, getImageId, isImageId, isValidClicks, listSessionKeys,
+  deleteKeys, genId, getImageId, isImageId, isStudentId, isValidClicks, listSessionKeys,
   readJsonObject, sessionImageId, sessionKey,
 } from '../../lib/store.js';
 
@@ -19,7 +19,7 @@ export async function onRequestGet({ env, request }) {
 export async function onRequestPost({ env, request }) {
   const body = await readJsonObject(request);
   if (!body) return Response.json({ error: 'Invalid JSON' }, { status: 400 });
-  const { name, clicks, reason, imageId } = body;
+  const { name, clicks, reason, imageId, student } = body;
   if (!isValidClicks(clicks)) {
     return Response.json({ error: '1 to 3 valid clicks required' }, { status: 400 });
   }
@@ -38,7 +38,7 @@ export async function onRequestPost({ env, request }) {
     reason: reason ? String(reason).slice(0, 500) : null,
     ts: Date.now(),
   };
-  await env.HEATMAP_KV.put(sessionKey(imageId), JSON.stringify(session));
+  await env.HEATMAP_KV.put(sessionKey(imageId, isStudentId(student) ? student : genId()), JSON.stringify(session));
   return Response.json({ ok: true });
 }
 
